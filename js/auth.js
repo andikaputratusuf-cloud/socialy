@@ -34,8 +34,8 @@ let captcha = '', widget;
 function mountCaptcha() {
   captcha = '';
   if (isDemo || !cfg.TURNSTILE_SITE_KEY) return;
-  const draw = () => { const el = $('#turnstile'); if (el) widget = window.turnstile.render(el, { sitekey: cfg.TURNSTILE_SITE_KEY, size: 'flexible', callback: t => captcha = t, 'expired-callback': () => captcha = '' }); };
-  if (window.turnstile) return draw();
+  const draw = () => { const el = $('#captcha-box'); if (el) widget = window.turnstile.render(el, { sitekey: cfg.TURNSTILE_SITE_KEY, size: 'flexible', callback: t => captcha = t, 'expired-callback': () => captcha = '' }); };
+  if (window.turnstile?.render) return draw();
   const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.onload = draw; document.head.append(s);
 }
 export function captchaToken() {
@@ -54,7 +54,7 @@ export function renderAuth(signup = false) {
       ${field('mail', `name="email" ${signup || !isDemo ? 'type="email" placeholder="Email"' : 'placeholder="Email atau username"'} required autocomplete="username"`)}
       ${field('lock', `name="password" type="password" placeholder="Kata sandi" required minlength="6" autocomplete="${signup ? 'new-password' : 'current-password'}"`, `<button type="button" data-act="eye" aria-label="Lihat kata sandi">${icon('eye')}</button>`)}
       <div class="opts"><label><input type="checkbox" name="remember" checked> Ingat saya</label>${signup ? '' : '<button type="button" class="link" data-act="forgot">Lupa kata sandi?</button>'}</div>
-      <div id="turnstile"></div>
+      <div id="captcha-box"></div>
       <button class="btn primary big">${signup ? 'Daftar' : 'Masuk'}</button></form>
     <div class="or"><span>atau</span></div>
     <div class="alt">${isDemo || cfg.GOOGLE_LOGIN ? '<button class="btn" data-act="google"><b class="g">G</b> Google</button>' : ''}${isDemo ? '<button class="btn" data-act="guest">Tamu</button>' : ''}</div>
