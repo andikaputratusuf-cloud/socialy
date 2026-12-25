@@ -8,6 +8,9 @@ const P = {
   link:'<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
   mute:'<path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6"/>', spark:'<path d="M10 4l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM18 3v4M16 5h4M18 16v4M16 18h4"/>',
   flip:'<path d="M4 11a8 8 0 0 1 14-5l2 2V3M20 13a8 8 0 0 1-14 5l-2-2v5"/>',
+  chevron:'<path d="m9 5 7 7-7 7"/>', star:'<path d="m12 3 2.700 5.700 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.8z"/>',
+  clock:'<path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5M12 7v5l4 2"/>', activity:'<rect x="3" y="3" width="18" height="18" rx="6"/><path d="M6 13h3l2-5 3 9 2-4h2"/>',
+  bolt:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500v.5"/>', pin:'<path d="M12 21s7-6 7-11.500a7 7 0 0 0-14 0C5 15 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.500 3.500-7 8-7s8 2.500 8 7"/>',
   at:'<circle cx="12" cy="12" r="4"/><path d="M16 12v1.500a2.500 2.500 0 0 0 5 0V12a9 9 0 1 0-4 7.500"/>',
   mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
@@ -43,6 +46,7 @@ export function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast glass'; t.textContent = msg;
   document.body.append(t); setTimeout(() => t.remove(), 3200);
 }
+export const badge = u => u?.verified ? '<svg class="verified" viewBox="0 0 24 24" role="img" aria-label="Terverifikasi"><path fill="#8b5cf6" d="m12 1 2.600 2.100 3.300-.3.900 3.200 2.900 1.700-1.200 3.100 1.200 3.100-2.900 1.700-.9 3.200-3.300-.3L12 23l-2.600-2.100-3.300.3-.9-3.200-2.900-1.700 1.200-3.100-1.200-3.100L5.200 8.400l.9-3.200 3.300.3z"/><path d="m7.800 12.200 2.900 2.900 5.600-5.900" fill="none" stroke="#fff" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '';
 export const fmt = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
 export const kill = el => { if (el._cleanup) el._cleanup(); else el.remove(); };
 export function modal(html, cls = '', onClose) {

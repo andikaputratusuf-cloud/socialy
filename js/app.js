@@ -1,11 +1,12 @@
 import { db, api, add, isDemo } from './store.js';
-import { $, icon, esc, rich, ago, fcls, safeUrl, toast, modal, kill, closeModals, menu, shrink } from './ui.js';
+import { $, icon, badge, esc, rich, ago, fcls, safeUrl, toast, modal, kill, closeModals, menu, shrink } from './ui.js';
 import { splash, busy, renderAuth, authActs, captchaToken, resetCaptcha } from './auth.js';
 import { sound, clean, attr, label, lyricBox, pickSong, songBrowser, playSong } from './music.js';
 import { openCamera } from './compose.js';
+import { settingsFeature, isMuted, toggleMuted, applyLite } from './settings.js';
 
 const app = $('#app');
-let ME = null, feedCount = 8, dmTab = 'main';
+let ME = null, feedCount = 8, dmTab = 'main', lastHash = null;
 
 /* ---------- pembantu data ---------- */
 const user = id => db.profiles.find(p => p.id === id) || { id, username: 'pengguna', full_name: '', avatar: '' };
@@ -16,14 +17,15 @@ const follows = (a, b) => db.follows.some(f => f.follower_id === a && f.followin
 const isReel = p => p.media.length === 1 && p.media[0].type === 'video';
 const kind = p => p.media.some(m => m.type === 'video') ? 'video' : 'image';
 const musicOf = (p, type = kind(p)) => clean(p.music, type);
-const activeStories = () => db.stories.filter(s => Date.now() - new Date(s.created_at) < 864e5).sort((a, b) => a.created_at.localeCompare(b.created_at));
+const canSee = s => !s.close_only || s.user_id === ME || db.close_friends.some(c => c.user_id === s.user_id && c.friend_id === ME);
+const activeStories = () => db.stories.filter(s => Date.now() - new Date(s.created_at) < 864e5 && canSee(s) && !isMuted(s.user_id)).sort((a, b) => a.created_at.localeCompare(b.created_at));
 const seen = id => db.story_views.some(v => v.story_id === id && v.user_id === ME);
 const unreadDM = () => db.messages.filter(m => m.to_id === ME && !m.read).length;
 const unreadN = () => db.notifications.filter(n => n.user_id === ME && !n.read).length;
 const short = n => n < 1000 ? n : n < 1e6 ? (n / 1000).toFixed(1).replace('.0', '') + ' rb' : (n / 1e6).toFixed(1).replace('.0', '') + ' jt';
 
 const ava = (u, size = 36, ring = '') => `<span class="ava ${ring}" style="--s:${size}px">${safeUrl(u.avatar) ? `<img src="${safeUrl(u.avatar)}" alt="">` : `<b>${esc(u.username[0]?.toUpperCase())}</b>`}</span>`;
-const ulink = u => `<a class="uname" href="#/u/${encodeURIComponent(u.username)}">${esc(u.username)}</a>`;
+const ulink = u => `<a class="uname" href="#/u/${encodeURIComponent(u.username)}">${esc(u.username)}${badge(u)}</a>`;
 const followBtn = (id, cls = '') => id === ME ? '' : `<button class="btn ${cls} ${follows(ME, id) ? '' : 'primary'}" data-act="follow" data-id="${esc(id)}">${follows(ME, id) ? 'Mengikuti' : 'Ikuti'}</button>`;
 const userRow = (u, right = followBtn(u.id), sub = u.full_name) => `<div class="urow">${ava(u, 52)}<div class="grow">${ulink(u)}<small>${esc(sub)}</small></div>${right}</div>`;
 const media = (m, p, extra = '') => m.type === 'video'
@@ -145,8 +147,8 @@ function viewStories(queue, startAt, highlight = false) {
     v.innerHTML = `<div class="frame" ${attr(m)} ${m ? 'data-force' : ''}>${s.type === 'video' ? `<video class="${fcls(s.filter)}" src="${safeUrl(s.media)}" autoplay playsinline ${s.video_muted ? 'muted' : ''}></video>` : `<img class="${fcls(s.filter)}" src="${safeUrl(s.media)}" alt="Cerita">`}
       ${s.overlay ? `<div class="overlay-text">${esc(s.overlay)}</div>` : ''}${lyricBox(m)}
       <div class="bars">${group.map(x => `<i class="${x === s ? 'run' : queue.indexOf(x) < i ? 'done' : ''}"><b></b></i>`).join('')}</div>
-      <header>${ava(u, 34)}<div class="grow"><b>${esc(u.username)}</b> <small class="inline">${highlight ? esc(s.title) : ago(s.created_at)}</small>${m ? label(m) : ''}</div>
-        ${s.user_id === ME ? (highlight ? '<button data-s="unhl">Keluarkan</button>' : `<button data-s="hl">Sorot</button><button data-s="del">Hapus</button><small>${db.story_views.filter(x => x.story_id === s.id && x.user_id !== ME).length} dilihat</small>`) : ''}<button data-s="x" aria-label="Tutup">${icon('x')}</button></header>
+      <header>${ava(u, 34)}<div class="grow"><b>${esc(u.username)}</b>${badge(u)} <small class="inline">${highlight ? esc(s.title) : ago(s.created_at)}</small>${s.close_only ? ' <span class="cf">★</span>' : ''}${m ? label(m) : ''}</div>
+        ${s.user_id === ME ? (highlight ? '<button data-s="unhl">Keluarkan</button>' : `${s.close_only ? '' : '<button data-s="hl">Sorot</button>'}<button data-s="del">Hapus</button><small>${db.story_views.filter(x => x.story_id === s.id && x.user_id !== ME).length} dilihat</small>`) : ''}<button data-s="x" aria-label="Tutup">${icon('x')}</button></header>
       <button class="zone l" data-s="prev" aria-label="Sebelumnya"></button><button class="zone r" data-s="next" aria-label="Berikutnya"></button>
       ${s.user_id !== ME && !highlight ? `<form class="reply"><input placeholder="Balas ${esc(u.username)}..." maxlength="500"><button type="button" data-s="love" aria-label="Kirim hati">${icon('heart')}</button></form>` : ''}</div>`;
     const bar = $('.bars .run b', v);
@@ -178,7 +180,7 @@ function storyBar() {
   ids.sort((a, b) => unseen(b) - unseen(a));
   const me = user(ME), mine = st.some(s => s.user_id === ME);
   return `<div class="stories"><div class="story"><button data-act="${mine ? 'story' : 'addstory'}" data-id="${ME}">${ava(me, 84, mine ? (unseen(ME) ? 'ring' : 'ring seen') : '')}</button><button class="badge-plus" data-act="addstory" aria-label="Tambah cerita">+</button><span>Cerita Anda</span></div>
-    ${ids.map(id => `<div class="story"><button data-act="story" data-id="${id}">${ava(user(id), 84, unseen(id) ? 'ring' : 'ring seen')}</button><span>${esc(user(id).username)}</span></div>`).join('')}</div>`;
+    ${ids.map(id => `<div class="story"><button data-act="story" data-id="${id}">${ava(user(id), 84, unseen(id) ? (st.some(s => s.user_id === id && s.close_only) ? 'ring close-ring' : 'ring') : 'ring seen')}</button><span>${esc(user(id).username)}</span></div>`).join('')}</div>`;
 }
 const tile = p => `<a class="tile" href="#/p/${p.id}">${media(p.media[0], p)}${isReel(p) ? `<em>${icon('play', true)}</em>` : p.media.length > 1 ? `<em>${icon('grid')}</em>` : ''}<span>${icon('heart', true)} ${short(rows('likes', p.id).length)}</span></a>`;
 const grid = (list, empty = 'Belum ada postingan.') => list.length ? `<div class="grid">${list.map(tile).join('')}</div>` : `<p class="empty">${empty}</p>`;
@@ -192,7 +194,7 @@ function profileSong(u, mine) {
 
 const pages = {
   home() {
-    const list = [...db.posts].sort(byNew), sugg = suggestions();
+    const list = db.posts.filter(p => !isMuted(p.user_id)).sort(byNew), sugg = suggestions();
     return `${head(plus, '<a class="logo" href="#/">Socialy</a>', `<a href="#/music" aria-label="Musik">${icon('music')}</a>${bell()}`)}
       <div class="home"><section class="feed">${storyBar()}${list.slice(0, feedCount).map(postCard).join('') || '<p class="empty">Buat postingan pertama Anda.</p>'}
       ${list.length > feedCount ? '<button class="btn" data-act="more">Muat lebih banyak</button>' : '<p class="empty">✓ Anda sudah melihat semuanya</p>'}</section>
@@ -218,7 +220,7 @@ const pages = {
   },
   reels(tab) {
     const friends = tab === 'friends';
-    const list = db.posts.filter(p => isReel(p) && (!friends || follows(ME, p.user_id))).sort(byNew);
+    const list = db.posts.filter(p => isReel(p) && !isMuted(p.user_id) && (!friends || follows(ME, p.user_id))).sort(byNew);
     const faces = db.follows.filter(f => f.follower_id === ME).slice(0, 3).map(f => ava(user(f.following_id), 24)).join('');
     return `<header class="reelhead">${plus}<a class="${friends ? '' : 'on'}" href="#/reels">Reels</a><a class="${friends ? 'on' : ''}" href="#/reels/friends">Teman <span class="faces">${faces}</span></a></header>
       <div class="reels">${list.map(p => { const u = user(p.user_id), m = musicOf(p);
@@ -234,11 +236,11 @@ const pages = {
       tagged: () => db.posts.filter(p => mention.test(p.caption || '')), saved: () => mine ? db.posts.filter(p => has('saves', p.id)) : [] };
     const story = activeStories().some(s => s.user_id === u.id), note = noteOf(u.id);
     const stat = (n, l, act) => `<button ${act ? `data-act="${act}" data-id="${u.id}"` : ''}><b>${short(n)}</b><span>${l}</span></button>`;
-    return `${mine ? head(plus, `<button data-act="profilemenu">${esc(u.username)}</button>`, `<button data-act="profilemenu" aria-label="Menu">${icon('menu')}</button>`) : head(back, esc(u.username))}
+    return `${mine ? head(plus, `<a href="#/settings">${esc(u.username)}${badge(u)}</a>`, `<a href="#/settings" aria-label="Pengaturan">${icon('menu')}</a>`) : head(back, esc(u.username) + badge(u))}
       <div class="page profile"><div class="ptop"><div class="pava">${mine || note ? `<button class="bubble" data-act="${mine ? 'note' : 'none'}">${note ? esc(note.text) : 'Catatan...'}</button>` : ''}<button data-act="${story ? 'story' : mine ? 'addstory' : 'none'}" data-id="${u.id}">${ava(u, 86, story ? 'ring' : '')}</button>${mine ? '<button class="badge-plus" data-act="addstory" aria-label="Tambah cerita">+</button>' : ''}</div>
-        <div class="grow"><b>${esc(u.full_name || u.username)}</b><div class="stats">${stat(posts.length, 'postingan')}${stat(db.follows.filter(f => f.following_id === u.id).length, 'pengikut', 'followers')}${stat(db.follows.filter(f => f.follower_id === u.id).length, 'mengikuti', 'following')}</div></div></div>
-      <div class="bio"><p>${rich(u.bio)}</p>${/^https:\/\//.test(u.website || '') ? `<a class="site" href="${esc(u.website)}" target="_blank" rel="noopener nofollow">${icon('link')} ${esc(u.website.slice(8))}</a>` : ''}${profileSong(u, mine)}</div>
-      <div class="pbtns">${mine ? `<button class="btn" data-act="edit">Edit profil</button><button class="btn" data-act="shareprofile" data-id="${u.id}">Bagikan profil</button>` : `${followBtn(u.id)}<a class="btn" href="#/dm/${u.id}">Kirim pesan</a>`}</div>
+        <div class="grow"><b>${esc(u.full_name || u.username)}</b> <small class="inline">${esc(u.pronouns || '')}</small><div class="stats">${stat(posts.length, 'postingan')}${stat(db.follows.filter(f => f.following_id === u.id).length, 'pengikut', 'followers')}${stat(db.follows.filter(f => f.follower_id === u.id).length, 'mengikuti', 'following')}</div></div></div>
+      <div class="bio">${u.category ? `<small>${esc(u.category)}</small>` : ''}<p>${rich(u.bio)}</p>${/^https:\/\//.test(u.website || '') ? `<a class="site" href="${esc(u.website)}" target="_blank" rel="noopener nofollow">${icon('link')} ${esc(u.website.slice(8))}</a>` : ''}${profileSong(u, mine)}</div>
+      <div class="pbtns">${mine ? `<a class="btn" href="#/edit">Edit profil</a><button class="btn" data-act="shareprofile" data-id="${u.id}">Bagikan profil</button>` : `${followBtn(u.id)}<a class="btn" href="#/dm/${u.id}">Kirim pesan</a>`}</div>
       ${highlightRow(u.id)}
       <nav class="tabs">${[['posts', 'grid', 'Postingan'], ['reels', 'reels', 'Reels'], ['reposts', 'repost', 'Posting ulang'], ['tagged', 'tagged', 'Ditandai']].map(([k, i, l]) => `<a class="${tab === k ? 'on' : ''}" href="#/u/${encodeURIComponent(u.username)}/${k}" aria-label="${l}">${icon(i)}</a>`).join('')}</nav>
       ${tab === 'saved' ? '<h4 class="sect">Tersimpan</h4>' : ''}${grid((list[tab] || list.posts)())}</div>`;
@@ -250,7 +252,7 @@ const pages = {
     const isRequest = id => !follows(ME, id) && !mine.some(m => m.from_id === ME && m.to_id === id);
     const peers = [...new Set(talked)].filter(id => isRequest(id) === (dmTab === 'request'));
     const row = id => { const u = user(id), last = [...mine].reverse().find(m => m.from_id === id || m.to_id === id), un = mine.some(m => m.from_id === id && m.to_id === ME && !m.read);
-      return `<a class="urow ${id === other ? 'on' : ''}" href="#/dm/${id}">${ava(u, 56)}<div class="grow"><b class="uname">${esc(u.username)}</b><small class="${un ? 'bold' : ''}">${esc((last.from_id === ME ? 'Anda: ' : '') + (last.text || (last.post_id ? 'Membagikan postingan' : 'Mengirim foto'))) + ' • ' + ago(last.created_at)}</small></div>${un ? '<i class="udot"></i>' : ''}</a>`; };
+      return `<a class="urow ${id === other ? 'on' : ''}" href="#/dm/${id}">${ava(u, 56)}<div class="grow"><b class="uname">${esc(u.username)}${badge(u)}</b><small class="${un ? 'bold' : ''}">${esc((last.from_id === ME ? 'Anda: ' : '') + (last.text || (last.post_id ? 'Membagikan postingan' : 'Mengirim foto'))) + ' • ' + ago(last.created_at)}</small></div>${un ? '<i class="udot"></i>' : ''}</a>`; };
     const list = peers.map(row).join('') || `<div class="empty"><span class="bigic">${icon('send')}</span><h3>${dmTab === 'request' ? 'Tidak ada permintaan' : 'Mulai percakapan'}</h3><p>Kirim foto atau bagikan reel ke teman.</p><button class="btn primary wide" data-act="newdm">Kirim pesan</button></div>`;
     const sugg = suggestions(3);
     let chat = `<div class="empty"><span class="bigic">${icon('send')}</span><h3>Pesan Anda</h3><p>Pilih teman untuk mulai mengobrol.</p></div>`;
@@ -297,10 +299,12 @@ async function render(keepScroll = false) {
   if (route === 'notif') { const un = db.notifications.filter(n => n.user_id === ME && !n.read); if (un.length) setTimeout(() => un.forEach(n => api.update('notifications', { id: n.id }, { read: true })), 1500); }
   if (route === 'dm' && a) for (const m of db.messages.filter(m => m.from_id === a && m.to_id === ME && !m.read)) await api.update('messages', { id: m.id }, { read: true });
   const name = pages[route] ? route : 'home';
-  app.innerHTML = navHtml(route) + `<main class="r-${name}">${pages[name](a, b)}</main>`;
+  const fresh = lastHash !== location.hash; lastHash = location.hash;
+  app.innerHTML = navHtml(route) + `<main class="r-${name} ${fresh ? 'enter' : ''}">${pages[name](a, b)}</main>`;
   scrollTo(0, keepScroll ? y : 0);
   const m = $('.msgs'); if (m) m.scrollTop = 1e9;
   if (name === 'music') songBrowser($('#library'), playSong);
+  settings.mount(name);
   autoplay();
 }
 let observer;
@@ -312,18 +316,10 @@ function autoplay() {
 const enter = work => busy(async () => { ME = await work(); history.replaceState(null, '', '#/'); await render(); });
 
 /* ---------- buat, edit, bagikan ---------- */
-const create = mode => openCamera(mode, ME, async m => { if (m === 'post' && location.hash !== '#/') location.hash = '#/'; else await render(); });
-function editProfile() {
-  const u = user(ME);
-  const m = modal(`<h3>Edit profil</h3><form><label class="drop">${ava(u, 72)}<span>Ganti foto profil</span><input type="file" name="avatar" accept="image/*" hidden></label>
-    <input name="full_name" value="${esc(u.full_name)}" placeholder="Nama" maxlength="60"><input name="username" value="${esc(u.username)}" pattern="[a-z0-9._]{3,30}" required><textarea name="bio" maxlength="150" placeholder="Bio">${esc(u.bio)}</textarea><input name="website" type="url" value="${esc(u.website)}" placeholder="https://situsanda.com"><button class="btn primary">Simpan</button></form>`);
-  $('[type=file]', m).onchange = e => e.target.files[0] && ($('.drop span', m).textContent = e.target.files[0].name);
-  $('form', m).onsubmit = e => { e.preventDefault(); const f = new FormData(e.target); run(async () => {
-    const patch = Object.fromEntries(['full_name', 'username', 'bio', 'website'].map(k => [k, f.get(k).trim()]));
-    if (db.profiles.some(p => p.id !== ME && p.username === patch.username)) throw new Error('Username sudah dipakai.');
-    const file = f.get('avatar'); if (file?.size) patch.avatar = await api.upload((await shrink(file, 320)).blob);
-    await api.update('profiles', { id: ME }, patch); kill(m); location.hash = '#/u/' + patch.username; await render();
-  }); };
+const create = mode => openCamera(mode, ME, async m => { if (m !== 'story' && location.hash !== '#/') location.hash = '#/'; else await render(); });
+function createMenu() {
+  const m = modal(`<i class="grab"></i><h3>Buat</h3>${[['reel', 'reels', 'Reel'], ['post', 'grid', 'Posting'], ['story', 'plus', 'Cerita'], ['highlight', 'heart', 'Sorotan']].map(([k, i, l]) => `<button class="set-row" data-make="${k}">${icon(i)}<span class="grow">${l}</span></button>`).join('')}`, 'bottom');
+  m.addEventListener('click', e => { const k = e.target.closest('[data-make]')?.dataset.make; if (!k) return; kill(m); if (k === 'highlight') { location.hash = '#/archive'; toast('Buka cerita di arsip, lalu ketuk Sorot.'); } else create(k); });
 }
 function editCaption(p) {
   const m = modal(`<h3>Edit keterangan</h3><form><textarea maxlength="2200">${esc(p.caption)}</textarea><button class="btn primary">Simpan</button></form>`);
@@ -351,13 +347,15 @@ const acts = {
   slide: (_, el) => { const t = $('.track', el.closest('.media')); t.scrollBy({ left: el.dataset.d * t.clientWidth, behavior: 'smooth' }); },
   postmenu: id => { const p = db.posts.find(x => x.id === id); menu([
     { label: 'Buka postingan', run: () => { location.hash = '#/p/' + id; } }, { label: 'Bagikan', run: () => share(id) },
+    ...(p.user_id !== ME ? [{ label: isMuted(p.user_id) ? 'Bunyikan akun ini' : 'Senyapkan akun ini', run: () => { toggleMuted(p.user_id); render(true); toast('Diperbarui'); } }] : []),
     ...(p.user_id === ME ? [{ label: 'Edit keterangan', run: () => editCaption(p) },
       { label: 'Hapus postingan', danger: true, run: () => run(async () => { await api.remove('posts', { id }); await render(true); toast('Postingan dihapus'); }) }] : [])]); },
   reply: (id, el) => { const f = el.closest('.modal').querySelector('form'); f.dataset.parent = id; f.text.value = `@${el.dataset.name} `; f.text.focus(); },
   emoji: (_, el) => { const f = el.closest('.modal').querySelector('form'); f.text.value += el.textContent; f.text.focus(); },
   clike: async (id, el) => { await toggle('comment_likes', { comment_id: id, user_id: ME }); redrawComments(el.dataset.post); },
   delcomment: async (id, el) => { await api.remove('comments', { id }); db.comments = db.comments.filter(c => c.parent_id !== id); redrawComments(el.dataset.post); },
-  story: openStory, addstory: () => create('story'), create: () => create('post'), edit: editProfile, none: () => {},
+  story: openStory, addstory: () => create('story'), create: createMenu, none: () => {},
+  archived: id => viewStories([db.stories.find(s => s.id === id)], 0),
   back: () => history.length > 1 ? history.back() : (location.hash = '#/'),
   expand: (_, el) => el.classList.toggle('clamp'),
   more: () => { feedCount += 8; render(true); },
@@ -365,10 +363,6 @@ const acts = {
     document.querySelectorAll('.snd').forEach(b => b.innerHTML = icon(sound.muted ? 'mute' : 'sound')); },
   theme: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('socialy_theme', t); },
   logout: () => run(async () => { await api.signOut(); closeModals(); ME = null; location.hash = '#/'; renderAuth(); }),
-  profilemenu: () => menu([
-    { label: 'Tersimpan', run: () => { location.hash = `#/u/${encodeURIComponent(user(ME).username)}/saved`; } },
-    { label: 'Musik', run: () => { location.hash = '#/music'; } },
-    { label: 'Ganti tema', run: acts.theme }, { label: 'Keluar', danger: true, run: acts.logout }]),
   shareprofile: id => copy(`#/u/${encodeURIComponent(user(id).username)}`),
   profilesong: id => { const s = clean(user(id).song); if (s) playSong(s); },
   setsong: async () => { const song = await pickSong(); if (!song) return; await api.update('profiles', { id: ME }, { song: clean(song) }); await render(true); },
@@ -377,6 +371,11 @@ const acts = {
   dmtab: id => { dmTab = id; render(true); },
   note: editNote, highlight: openHighlight
 };
+const settings = settingsFeature({ me: () => ME, user, ava, ulink, userRow, head, back, grid, media, render, run, followBtn, logout: () => acts.logout() });
+Object.assign(pages, settings.pages);
+Object.assign(acts, settings.acts);
+addEventListener('socialy:cloudfail', e => setTimeout(() => toast(`Cloudinary gagal: ${e.detail}. File disimpan di Supabase.`), 3200));
+applyLite();
 acts.newdm = () => { modal(`<i class="grab"></i><h3>Pesan baru</h3>${db.profiles.filter(u => u.id !== ME).map(u => userRow(u, `<a class="btn primary" href="#/dm/${u.id}">Obrolan</a>`)).join('') || '<p class="empty">Belum ada pengguna lain.</p>'}`, 'bottom'); };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');

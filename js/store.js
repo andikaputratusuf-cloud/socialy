@@ -1,12 +1,12 @@
 // Lapisan data: satu antarmuka, dua mesin (demo lokal & Supabase).
-const TABLES = ['profiles','posts','likes','comments','comment_likes','saves','follows','stories','story_views','messages','notifications','notes','highlights','reposts'];
+const TABLES = ['profiles','posts','likes','comments','comment_likes','saves','follows','stories','story_views','messages','notifications','notes','highlights','reposts','close_friends'];
 export const db = Object.fromEntries(TABLES.map(t => [t, []]));
 const cfg = window.SOCIALY_CONFIG || {};
 export const isDemo = !(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 export const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 const match = (row, q) => Object.entries(q).every(([k, v]) => row[k] === v);
-const NO_ID = ['likes','comment_likes','saves','follows','story_views','notes','reposts'];
+const NO_ID = ['likes','comment_likes','saves','follows','story_views','notes','reposts','close_friends'];
 
 const setMe = (id, remember) => { (remember ? localStorage : sessionStorage).setItem('socialy_me', id); };
 
@@ -89,7 +89,9 @@ const supa = {
     await Promise.all(TABLES.map(async t => {
       let q = sb.from(t).select('*');
       if (t !== 'follows') q = q.order('created_at', { ascending: false });
-      db[t] = check(await q.limit(1000));
+      const res = await q.limit(1000);
+      // tabel baru yang SQL-nya belum dijalankan tidak boleh membuat aplikasi macet
+      db[t] = t === 'close_friends' && res.error ? [] : check(res);
     }));
   },
   async signUp({ email, password, username, full_name, remember, captchaToken }) {
@@ -112,7 +114,10 @@ const supa = {
   async update(t, q, patch) { check(await sb.from(t).update(patch).match(q)); db[t].filter(r => match(r, q)).forEach(r => Object.assign(r, patch)); },
   async remove(t, q) { check(await sb.from(t).delete().match(q)); db[t] = db[t].filter(r => !match(r, q)); },
   async upload(blob) {
-    if (cfg.USE_CLOUDINARY) return cloudinary(blob, (await sb.auth.getSession()).data.session.access_token);
+    if (cfg.USE_CLOUDINARY) {
+      try { return await cloudinary(blob, (await sb.auth.getSession()).data.session.access_token); }
+      catch (e) { console.warn(e); dispatchEvent(new CustomEvent('socialy:cloudfail', { detail: e.message })); }
+    }
     const ext = (blob.type.split('/')[1] || 'bin').split(';')[0].replace('quicktime', 'mov');
     const path = `${me}/${uid()}.${ext}`;
     check(await sb.storage.from('media').upload(path, blob, { contentType: blob.type }));
@@ -129,7 +134,10 @@ const supa = {
 /* ---------- CLOUDINARY (upload bertanda tangan lewat /api/sign) ---------- */
 async function cloudinary(blob, token) {
   const r = await fetch('/api/sign', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
-  if (!r.ok) throw new Error('Gagal menyiapkan unggahan. Cek pengaturan Cloudinary di Vercel.');
+  if (!r.ok) {
+    const info = await r.json().catch(() => ({}));
+    throw new Error(info.error || (r.status === 404 ? 'File api/sign.js belum ada di Vercel' : 'Server menjawab ' + r.status));
+  }
   const { url, fields } = await r.json();
   const form = new FormData();
   Object.entries(fields).forEach(([k, v]) => form.append(k, v));
